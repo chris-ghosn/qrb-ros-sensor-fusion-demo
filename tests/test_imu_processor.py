@@ -58,6 +58,45 @@ class TestCalibration:
             proc.calibrate(np.zeros((10, 3)), np.zeros(3))
 
 
+class TestTemperatureCompensation:
+    def test_temp_coeff_computed_correctly(self):
+        proc = IMUProcessor()
+        cold = np.tile([0.010, 0.0, 0.0], (50, 1))
+        hot = np.tile([0.020, 0.0, 0.0], (50, 1))
+        proc.calibrate_temperature(cold, hot, temp_cold=20.0, temp_hot=60.0)
+        expected_coeff = (0.020 - 0.010) / (60.0 - 20.0)
+        assert abs(proc.gyro_temp_coeff[0] - expected_coeff) < 1e-6
+
+    def test_invalid_temp_order_raises(self):
+        proc = IMUProcessor()
+        with pytest.raises(ValueError):
+            proc.calibrate_temperature(
+                np.zeros((10, 3)), np.zeros((10, 3)),
+                temp_cold=60.0, temp_hot=20.0
+            )
+
+    def test_process_applies_temp_compensation(self):
+        proc = IMUProcessor()
+        cold = np.tile([0.010, 0.0, 0.0], (50, 1))
+        hot = np.tile([0.020, 0.0, 0.0], (50, 1))
+        proc.calibrate_temperature(cold, hot, temp_cold=20.0, temp_hot=60.0)
+        g_no_temp, _ = proc.process([0.0, 0.0, 0.0], [0.0, 0.0, 9.81])
+        g_with_temp, _ = proc.process([0.0, 0.0, 0.0], [0.0, 0.0, 9.81], temperature=60.0)
+        assert not np.allclose(g_no_temp, g_with_temp)
+
+    def test_process_at_reference_temp_unchanged(self):
+        proc = IMUProcessor()
+        cold = np.tile([0.010, 0.0, 0.0], (50, 1))
+        hot = np.tile([0.020, 0.0, 0.0], (50, 1))
+        proc.calibrate_temperature(cold, hot, temp_cold=20.0, temp_hot=60.0)
+        g_no_temp, _ = proc.process([0.1, 0.0, 0.0], [0.0, 0.0, 9.81])
+        g_ref_temp, _ = proc.process(
+            [0.1, 0.0, 0.0], [0.0, 0.0, 9.81],
+            temperature=IMUProcessor.TEMP_REFERENCE
+        )
+        assert np.allclose(g_no_temp, g_ref_temp)
+
+
 class TestProcessing:
     def test_process_returns_two_arrays(self):
         proc = IMUProcessor()
